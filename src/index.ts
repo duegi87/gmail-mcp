@@ -1350,9 +1350,9 @@ const main = async () => {
   }
 
   // Stdio Server
-  const stdioServer = createServer({})
-  const transport = new StdioServerTransport()
-  await stdioServer.connect(transport)
+  // const stdioServer = createServer({})
+  // const transport = new StdioServerTransport()
+  // await stdioServer.connect(transport)
 
   // Streamable HTTP Server
   const { app } = createStatefulServer(createServer)
