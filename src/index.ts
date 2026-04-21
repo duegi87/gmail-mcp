@@ -1356,7 +1356,21 @@ const main = async () => {
 
   // Streamable HTTP Server
   const { app } = createStatefulServer(createServer)
-  app.listen(PORT)
+  const MCP_AUTH_TOKEN = process.env.MCP_AUTH_TOKEN
+  if (MCP_AUTH_TOKEN) {
+    const http = await import('http')
+    http.createServer((req, res) => {
+      if (req.headers.authorization !== `Bearer ${MCP_AUTH_TOKEN}`) {
+        res.statusCode = 401
+        res.setHeader('Content-Type', 'application/json')
+        res.end('{"error":"Unauthorized"}')
+        return
+      }
+      app(req, res)
+    }).listen(PORT)
+  } else {
+    app.listen(PORT)
+  }
 }
 
 main()
