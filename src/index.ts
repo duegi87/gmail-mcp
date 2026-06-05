@@ -1364,6 +1364,105 @@ const main = async () => {
       const headerOk = !!MCP_AUTH_TOKEN && req.headers.authorization === `Bearer ${MCP_AUTH_TOKEN}`
       const url = new URL(req.url || '', `http://${req.headers.host}`)
       const queryOk = !!MCP_AUTH_TOKEN_URL && url.searchParams.get('token') === MCP_AUTH_TOKEN_URL
+      // === OAuth stub for Claude custom connector ===
+const __issuedCodes: Map<string, number> = (globalThis as any).__mcpIssuedCodes || ((globalThis as any).__mcpIssuedCodes = new Map())
+
+if (url.pathname === '/.well-known/oauth-protected-resource' && req.method === 'GET') {
+  const host = req.headers['x-forwarded-host'] || req.headers.host
+  const proto = req.headers['x-forwarded-proto'] || 'https'
+  const base = `${proto}://${host}`
+  res.statusCode = 200
+  res.setHeader('Content-Type', 'application/json')
+  res.end(JSON.stringify({ resource: base, authorization_servers: [base] }))
+  return
+}
+
+if (url.pathname === '/.well-known/oauth-authorization-server' && req.method === 'GET') {
+  const host = req.headers['x-forwarded-host'] || req.headers.host
+  const proto = req.headers['x-forwarded-proto'] || 'https'
+  const base = `${proto}://${host}`
+  res.statusCode = 200
+  res.setHeader('Content-Type', 'application/json')
+  res.end(JSON.stringify({
+    issuer: base,
+    authorization_endpoint: `${base}/authorize`,
+    token_endpoint: `${base}/token`,
+    registration_endpoint: `${base}/register`,
+    response_types_supported: ['code'],
+    grant_types_supported: ['authorization_code'],
+    code_challenge_methods_supported: ['S256', 'plain'],
+    token_endpoint_auth_methods_supported: ['none', 'client_secret_post']
+  }))
+  return
+}
+
+if (url.pathname === '/register' && req.method === 'POST') {
+  res.statusCode = 200
+  res.setHeader('Content-Type', 'application/json')
+  res.end(JSON.stringify({ client_id: 'mcp-public-client', token_endpoint_auth_method: 'none' }))
+  return
+}
+
+if (url.pathname === '/authorize' && req.method === 'GET') {
+  const redirectUri = url.searchParams.get('redirect_uri')
+  const stateParam = url.searchParams.get('state')
+  const clientIdParam = url.searchParams.get('client_id')
+  if (!redirectUri) {
+    res.statusCode = 400
+    res.setHeader('Content-Type', 'application/json')
+    res.end('{"error":"invalid_request"}')
+    return
+  }
+  if (process.env.CLIENT_ID && clientIdParam !== process.env.CLIENT_ID) {
+    res.statusCode = 401
+    res.setHeader('Content-Type', 'application/json')
+    res.end('{"error":"unauthorized_client"}')
+    return
+  }
+  const authCode = Math.random().toString(36).slice(2) + Date.now().toString(36) + Math.random().toString(36).slice(2)
+  __issuedCodes.set(authCode, Date.now())
+  for (const [k, t] of __issuedCodes) {
+    if (Date.now() - t > 5 * 60 * 1000) __issuedCodes.delete(k)
+  }
+  const sep = redirectUri.includes('?') ? '&' : '?'
+  const location = `${redirectUri}${sep}code=${encodeURIComponent(authCode)}` + (stateParam ? `&state=${encodeURIComponent(stateParam)}` : '')
+  res.statusCode = 302
+  res.setHeader('Location', location)
+  res.end()
+  return
+}
+
+if (url.pathname === '/token' && req.method === 'POST') {
+  let body = ''
+  req.on('data', (chunk: Buffer) => { body += chunk.toString() })
+  req.on('end', () => {
+    const params = new URLSearchParams(body)
+    const code = params.get('code')
+    if (!code || !__issuedCodes.has(code)) {
+      res.statusCode = 400
+      res.setHeader('Content-Type', 'application/json')
+      res.end('{"error":"invalid_grant"}')
+      return
+    }
+    const issuedAt = __issuedCodes.get(code)!
+    __issuedCodes.delete(code)
+    if (Date.now() - issuedAt > 5 * 60 * 1000) {
+      res.statusCode = 400
+      res.setHeader('Content-Type', 'application/json')
+      res.end('{"error":"expired_code"}')
+      return
+    }
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({
+      access_token: process.env.MCP_AUTH_TOKEN || '',
+      token_type: 'Bearer',
+      expires_in: 31536000
+    }))
+  })
+  return
+}
+// === End OAuth stub ===
       if (!headerOk && !queryOk) {
         res.statusCode = 401
         res.setHeader('Content-Type', 'application/json')
